@@ -286,34 +286,35 @@ if menu == "Dashboard Analisis":
                 </div>
                 """, unsafe_allow_html=True)
 
-    # BARIS BAWAH: Spectrogram Siklus Terpilih + Tabel Probabilitas Lengkap
+# BARIS BAWAH: Spectrogram Full-Width, lalu Tabel Probabilitas Full-Width di bawahnya
     st.markdown("<br>", unsafe_allow_html=True)
-    col_spec, col_tbl = st.columns([1.2, 1.8])
+    st.markdown("**Inspeksi Spectrogram Siklus**")
+    sel_idx = st.selectbox(
+        "Pilih Siklus untuk Dilihat Detail Frekuensinya:",
+        options=res_df["cycle"].tolist(),
+        format_func=lambda c: f"Siklus #{c + 1} ({res_df.loc[res_df['cycle']==c, 's'].values[0]:.1f}s – {res_df.loc[res_df['cycle']==c, 'e'].values[0]:.1f}s) — Prediksi: {res_df.loc[res_df['cycle']==c, 'prediksi'].values[0].upper()}"
+    )
+    row_sel = res_df[res_df["cycle"] == sel_idx].iloc[0]
+    seg_sel = y[int(row_sel["s"] * SR): int(row_sel["e"] * SR)]
 
-    with col_spec:
-        sel_idx = st.selectbox(
-            "Inspeksi Spectrogram Siklus:",
-            options=res_df["cycle"].tolist(),
-            format_func=lambda c: f"Siklus #{c + 1} — Prediksi: {res_df.loc[res_df['cycle']==c, 'prediksi'].values[0].upper()}"
-        )
-        row_sel = res_df[res_df["cycle"] == sel_idx].iloc[0]
-        seg_sel = y[int(row_sel["s"] * SR): int(row_sel["e"] * SR)]
+    fig_s, ax_s = plt.subplots(figsize=(13, 3.0))
+    fig_s.patch.set_facecolor("white")
+    S = librosa.amplitude_to_db(np.abs(librosa.stft(seg_sel, n_fft=N_FFT, hop_length=HOP)), ref=np.max)
+    img = librosa.display.specshow(S, sr=SR, hop_length=HOP, x_axis="time", y_axis="hz", ax=ax_s, vmin=-80, vmax=0, cmap="viridis")
+    ax_s.set_title(f"Spectrogram Siklus #{sel_idx + 1} (Durasi: {row_sel['durasi']} dtk | Aktual: {row_sel['aktual'].upper()} | Prediksi: {row_sel['prediksi'].upper()})", fontsize=10)
+    ax_s.set_xlabel("Waktu (detik)", fontsize=9)
+    ax_s.set_ylabel("Frekuensi (Hz)", fontsize=9)
+    fig_s.colorbar(img, ax=ax_s, format="%+2.0f dB", pad=0.01)
+    plt.tight_layout()
+    st.pyplot(fig_s)
+    plt.close(fig_s)
 
-        fig_s, ax_s = plt.subplots(figsize=(6, 3.0))
-        S = librosa.amplitude_to_db(np.abs(librosa.stft(seg_sel, n_fft=N_FFT, hop_length=HOP)), ref=np.max)
-        img = librosa.display.specshow(S, sr=SR, hop_length=HOP, x_axis="time", y_axis="hz", ax=ax_s, vmin=-80, vmax=0, cmap="viridis")
-        ax_s.set_title(f"Spectrogram Siklus #{sel_idx + 1} ({row_sel['durasi']} dtk)", fontsize=10)
-        fig_s.colorbar(img, ax=ax_s, format="%+2.0f dB")
-        plt.tight_layout()
-        st.pyplot(fig_s)
-        plt.close(fig_s)
-
-    with col_tbl:
-        st.markdown("**Tabel Probabilitas Lengkap per Siklus**")
-        tbl_show = res_df[["cycle", "s", "e", "durasi", "aktual", "prediksi", "confidence"]].copy()
-        tbl_show["cycle"] = tbl_show["cycle"] + 1
-        tbl_show.columns = ["Siklus #", "Mulai (s)", "Selesai (s)", "Durasi (s)", "Aktual", "Prediksi", "Confidence (%)"]
-        st.dataframe(tbl_show, use_container_width=True, hide_index=True)
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("**Tabel Probabilitas Lengkap per Siklus**")
+    tbl_show = res_df[["cycle", "s", "e", "durasi", "aktual", "prediksi", "confidence"]].copy()
+    tbl_show["cycle"] = tbl_show["cycle"] + 1
+    tbl_show.columns = ["Siklus #", "Mulai (s)", "Selesai (s)", "Durasi (s)", "Aktual", "Prediksi", "Confidence (%)"]
+    st.dataframe(tbl_show, use_container_width=True, hide_index=True)
 
 # ==========================================
 # HALAMAN 2: EVALUASI MODEL (CV PER PASIEN)
