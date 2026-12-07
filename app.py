@@ -92,9 +92,17 @@ COL_MAP = {
 
 @st.cache_resource
 def load_bundle():
-    m = joblib.load("artifacts/icbhi_models_only.pkl")
+    m_bin = joblib.load("artifacts/model_binary.pkl")
+    m_four = joblib.load("artifacts/model_four.pkl")
     d = joblib.load("artifacts/icbhi_data_only.pkl")
-    return {**m, **d}
+    return {
+        "feature_cols": m_bin["feature_cols"],
+        "models": {
+            "binary": m_bin["binary"],
+            "four": m_four["four"]
+        },
+        **d
+    }
 
 @st.cache_data
 def load_eda():
