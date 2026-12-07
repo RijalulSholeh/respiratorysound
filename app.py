@@ -239,48 +239,52 @@ if menu == "Dashboard Analisis":
 
     st.markdown("<br>", unsafe_allow_html=True)
 
-    # BARIS TENGAH: Kiri = Waveform & Audio Player | Kanan = Rincian Siklus (Card List)
-    col_main, col_side = st.columns([1.85, 1.15])
+# BARIS TENGAH: Waveform Full-Width
+    st.markdown(f"**Analisis Sinyal Audio (`{selected_rec}`)** — Alat Rekam: `{rec_meta['dev']}`")
+    st.audio(array_to_wav_bytes(y, SR), format="audio/wav")
 
-    with col_main:
-        st.markdown(f"**Analisis Sinyal Audio (`{selected_rec}`)** — Alat Rekam: `{rec_meta['dev']}`")
-        st.audio(array_to_wav_bytes(y, SR), format="audio/wav")
+    fig, ax = plt.subplots(figsize=(13, 3.0))
+    fig.patch.set_facecolor("white")
+    t = np.arange(len(y)) / SR
+    ax.plot(t, y, lw=0.6, color="#374151")
+    for r in res_df.itertuples():
+        ax.axvspan(r.s, r.e, color=COL_MAP.get(r.prediksi, "#16A34A"), alpha=0.25)
+        ax.text((r.s + r.e) / 2, y.max() * 0.88, f"#{r.cycle + 1}",
+                ha="center", va="top", fontsize=8, fontweight="bold", color="#111827")
 
-        fig, ax = plt.subplots(figsize=(10, 3.1))
-        fig.patch.set_facecolor("white")
-        t = np.arange(len(y)) / SR
-        ax.plot(t, y, lw=0.6, color="#374151")
-        for r in res_df.itertuples():
-            ax.axvspan(r.s, r.e, color=COL_MAP.get(r.prediksi, "#16A34A"), alpha=0.25)
-            ax.text((r.s + r.e) / 2, y.max() * 0.88, f"#{r.cycle + 1}",
-                    ha="center", va="top", fontsize=8, fontweight="bold", color="#111827")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=COL_MAP[c], alpha=0.35) for c in classes]
+    ax.legend(handles, [c.capitalize() for c in classes], loc="upper right", ncol=len(classes), frameon=True, fontsize=8)
+    ax.set_xlabel("Waktu (detik)", fontsize=9)
+    ax.set_ylabel("Amplitudo (RMS)", fontsize=9)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    plt.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
 
-        handles = [plt.Rectangle((0, 0), 1, 1, color=COL_MAP[c], alpha=0.35) for c in classes]
-        ax.legend(handles, [c.capitalize() for c in classes], loc="upper right", ncol=len(classes), frameon=True, fontsize=8)
-        ax.set_xlabel("Waktu (detik)", fontsize=9)
-        ax.set_ylabel("Amplitudo (RMS)", fontsize=9)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        plt.tight_layout()
-        st.pyplot(fig)
-        plt.close(fig)
+    # RINCIAN HASIL PER SIKLUS (GRID 5 KOLOM MENYAMPING)
+    st.markdown("**Rincian Hasil per Siklus**")
+    COLS_PER_ROW = 5  # Ubah ke 4 jika ingin 4 kartu per baris
+    records = list(res_df.itertuples())
 
-    with col_side:
-        st.markdown("**Rincian Hasil per Siklus**")
-        for r in res_df.itertuples():
+    for i in range(0, len(records), COLS_PER_ROW):
+        row_cols = st.columns(COLS_PER_ROW)
+        for col, r in zip(row_cols, records[i:i + COLS_PER_ROW]):
             badge_cls = f"badge-{r.prediksi}"
-            st.markdown(f"""
-            <div style="background:#FFFFFF; padding:10px 14px; border-radius:12px; border:1px solid #ECEEF2; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
-                <div>
-                    <div style="font-weight:600; font-size:13px; color:#111827;">Siklus #{r.cycle + 1} <span style="font-weight:400; color:#6B7280;">({r.s:.1f}s – {r.e:.1f}s)</span></div>
-                    <div style="font-size:11px; color:#6B7280;">Label Aktual: <b>{r.aktual}</b></div>
+            with col:
+                st.markdown(f"""
+                <div style="background:#FFFFFF; padding:12px 14px; border-radius:12px; border:1px solid #ECEEF2; margin-bottom:10px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                        <span style="font-weight:700; font-size:13px; color:#111827;">Siklus #{r.cycle + 1}</span>
+                        <span class="badge {badge_cls}">{r.prediksi.capitalize()}</span>
+                    </div>
+                    <div style="font-size:11px; color:#6B7280; margin-bottom:2px;">Waktu: {r.s:.1f}s – {r.e:.1f}s</div>
+                    <div style="display:flex; justify-content:space-between; font-size:11px; color:#6B7280;">
+                        <span>Aktual: <b>{r.aktual}</b></span>
+                        <span>{r.confidence}% conf.</span>
+                    </div>
                 </div>
-                <div style="text-align:right;">
-                    <span class="badge {badge_cls}">{r.prediksi.capitalize()}</span>
-                    <div style="font-size:11px; color:#6B7280; margin-top:2px;">{r.confidence}% conf.</div>
-                </div>
-            </div>
-            """, unsafe_allow_html=True)
+                """, unsafe_allow_html=True)
 
     # BARIS BAWAH: Spectrogram Siklus Terpilih + Tabel Probabilitas Lengkap
     st.markdown("<br>", unsafe_allow_html=True)
