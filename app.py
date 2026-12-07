@@ -115,6 +115,14 @@ def array_to_wav_bytes(y_float, sr=SR):
     buf = io.BytesIO()
     wav_write(buf, sr, y_int16)
     return buf.getvalue()
+    
+def predict_proba_safe(model, X_df):
+    """Menangani perbedaan versi scikit-learn pada SimpleImputer saat load .pkl lintas environment."""
+    if hasattr(model, "named_steps"):
+        for step in model.named_steps.values():
+            if hasattr(step, "statistics_") and not hasattr(step, "_fill_dtype"):
+                step._fill_dtype = step.statistics_.dtype
+    return model.predict_proba(X_df)
 
 bundle = load_bundle()
 meta_df, cyc_df = load_eda()
@@ -179,7 +187,7 @@ if menu == "Dashboard Analisis":
         valid_ann.append(a)
 
     X_infer = pd.DataFrame(feat_list)[feature_cols]
-    probs = model.predict_proba(X_infer)
+    probs = predict_proba_safe(model, X_infer)
     preds = [classes[i] for i in probs.argmax(axis=1)]
 
     res_df = pd.DataFrame(valid_ann)
