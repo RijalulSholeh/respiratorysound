@@ -8,6 +8,7 @@ import librosa.display
 import matplotlib.pyplot as plt
 from scipy.io.wavfile import write as wav_write
 from audio_pipeline import SR, N_FFT, HOP, MIN_SEG_SEC, extract_segment_features
+from scipy.signal import butter, filtfilt
 
 # ==========================================
 # KONFIGURASI HALAMAN & CUSTOM CSS (MODERN UI)
@@ -129,6 +130,34 @@ meta_df, cyc_df = load_eda()
 feature_cols = bundle["feature_cols"]
 samples_dict = bundle["samples"]
 
+def preprocess_uploaded_audio(file_bytes, sr=SR):
+    """Resample ke 4000 Hz, band-pass 100-1800 Hz, dan normalisasi RMS."""
+    y_raw, _ = librosa.load(io.BytesIO(file_bytes), sr=sr, mono=True)
+    nyq = 0.5 * sr
+    b, a = butter(4, [100 / nyq, 1800 / nyq], btype="band")
+    y_filt = filtfilt(b, a, y_raw)
+    rms = np.sqrt(np.mean(y_filt ** 2))
+    if rms > 0:
+        y_filt = y_filt / (rms * 10.0)  # skala amplitudo setara sampel ICBHI
+    return np.clip(y_filt, -1.0, 1.0)
+
+def parse_uploaded_txt(txt_bytes, total_dur):
+    """Parsing file anotasi .txt ICBHI; jika kosong, potong otomatis per 2.5 detik."""
+    ann_list = []
+    lines = txt_bytes.decode("utf-8").splitlines()
+    for idx, line in enumerate(lines):
+        parts = line.strip().split()
+        if len(parts) < 4:
+            continue
+        s, e = float(parts[0]), float(parts[1])
+        c, w = int(parts[2]), int(parts[3])
+        if (e - s) < MIN_SEG_SEC:
+            continue
+        lbl4 = "normal" if (c == 0 and w == 0) else ("crackle" if (c == 1 and w == 0) else ("wheeze" if (c == 0 and w == 1) else "both"))
+        lbl2 = "normal" if lbl4 == "normal" else "abnormal"
+        ann_list.append({"cycle": idx, "s": s, "e": e, "label4": lbl4, "label2": lbl2})
+    return ann_list
+
 # ==========================================
 # SIDEBAR NAVIGASI (GAYA MODERN)
 # ==========================================
@@ -157,22 +186,57 @@ with st.sidebar:
 # HALAMAN 1: DASHBOARD ANALISIS AUDIO
 # ==========================================
 if menu == "Dashboard Analisis":
-    # Header + Pemilih Rekaman di Kanan Atas (Pengganti Tombol + Add Project)
-    col_head, col_sel = st.columns([2.2, 1.3])
+    col_head, col_sel = st.columns([2.0, 1.5])
     with col_head:
         st.markdown("## Dashboard Analisis")
         st.caption("Klasifikasi siklus suara pernapasan berbasis 36 fitur akustik (MFCC, Spektral & Energi).")
     with col_sel:
+        sumber_audio = st.radio(
+            "Sumber Rekaman Audio:",
+            options=["Dataset ICBHI", "Upload Audio (.wav)"],
+            horizontal=True
+        )
+
+    is_uploaded = False
+    if sumber_audio == "Dataset ICBHI":
         selected_rec = st.selectbox(
             "Pilih Rekaman Pasien (Dataset ICBHI):",
             options=list(samples_dict.keys()),
             format_func=lambda k: f"ID: {k} ({samples_dict[k]['meta']['dx']})"
         )
+        rec_data = samples_dict[selected_rec]
+        y = rec_data["signal"]
+        ann_list = rec_data["annotations"]
+        rec_meta = rec_data["meta"]
+    else:
+        up_col1, up_col2 = st.columns(2)
+        with up_col1:
+            up_wav = st.file_uploader("Upload Rekaman Paru (.wav)", type=["wav"])
+        with up_col2:
+            up_txt = st.file_uploader("Upload Anotasi Siklus (.txt) — Opsional", type=["txt"])
 
-    rec_data = samples_dict[selected_rec]
-    y = rec_data["signal"]
-    ann_list = rec_data["annotations"]
-    rec_meta = rec_data["meta"]
+        if up_wav is None:
+            st.info("Silakan unggah file audio `.wav` untuk memulai analisis siklus pernapasan.")
+            st.stop()
+
+        is_uploaded = True
+        selected_rec = up_wav.name
+        y = preprocess_uploaded_audio(up_wav.getvalue(), sr=SR)
+        total_dur = len(y) / SR
+
+        if up_txt is not None:
+            ann_list = parse_uploaded_txt(up_txt.getvalue(), total_dur)
+        else:
+            # Segmentasi otomatis per 2.5 detik jika tanpa file anotasi .txt
+            step = 2.5
+            starts = np.arange(0, max(total_dur - MIN_SEG_SEC, 0.01), step)
+            ann_list = [
+                {"cycle": i, "s": float(t), "e": float(min(t + step, total_dur)), "label4": "-", "label2": "-"}
+                for i, t in enumerate(starts)
+                if (min(t + step, total_dur) - t) >= MIN_SEG_SEC
+            ]
+
+        rec_meta = {"pid": "Upload", "dx": "Custom Audio", "loc": "User File", "dev": "Uploaded WAV"}
 
     # Ekstraksi fitur & inferensi per siklus
     model = bundle["models"][target_mode]["estimators"][model_name]
@@ -185,6 +249,10 @@ if menu == "Dashboard Analisis":
             continue
         feat_list.append(extract_segment_features(seg))
         valid_ann.append(a)
+
+    if len(feat_list) == 0:
+        st.warning("Durasi audio terlalu pendek untuk diekstraksi (minimal 0.2 detik per siklus).")
+        st.stop()
 
     X_infer = pd.DataFrame(feat_list)[feature_cols]
     probs = predict_proba_safe(model, X_infer)
@@ -200,7 +268,7 @@ if menu == "Dashboard Analisis":
     n_normal = int((res_df["prediksi"] == "normal").sum())
     n_abnormal = n_siklus - n_normal
     avg_conf = res_df["confidence"].mean()
-    acc_rec = (res_df["aktual"] == res_df["prediksi"]).mean() * 100
+    acc_text = "Mode tanpa ground-truth" if (is_uploaded and up_txt is None) else f"Kesesuaian label: {(res_df['aktual'] == res_df['prediksi']).mean() * 100:.0f}% ({model_name})"
 
     # 4 KARTU KPI ATAS (1 Hijau Emerald + 3 Putih bersih)
     k1, k2, k3, k4 = st.columns(4)
