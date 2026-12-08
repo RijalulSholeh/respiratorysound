@@ -301,7 +301,7 @@ if menu == "Dashboard Analisis":
         <div class="kpi-card">
             <div class="kpi-title">Rata-rata Confidence</div>
             <div class="kpi-value">{avg_conf:.1f}%</div>
-            <div class="kpi-sub">Kesesuaian label: {acc_rec:.0f}% ({model_name})</div>
+            <div class="kpi-sub">{acc_text}</div>
         </div>
         """, unsafe_allow_html=True)
 
